@@ -92,3 +92,14 @@ def validar_dataframe(df):
 
     # todo OK
     return True, "OK"
+
+def generar_contexto_financiero(df):
+
+    revenue = df["Revenue"].sum()
+    cost = df["Cost"].sum()
+
+    return f"""
+    Revenue: {revenue:,.0f}
+    Cost: {cost:,.0f}
+    Margin: {(revenue - cost) / revenue:.2%}
+    """

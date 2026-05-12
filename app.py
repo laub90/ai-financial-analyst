@@ -11,6 +11,8 @@ from analysis import (
 )
 
 from ai import preguntar_finanzas
+
+
 # -------------------------
 # PAGE CONFIG
 # -------------------------
@@ -20,6 +22,20 @@ st.set_page_config(
     page_icon="📊",
     layout="wide"
 )
+# =========================
+# SESSION STATE INIT
+# (clave para evitar reruns duplicados)
+# =========================
+
+if "df" not in st.session_state:
+    st.session_state.df = None
+
+if "insights_generated" not in st.session_state:
+    st.session_state.insights_generated = False
+
+if "last_question" not in st.session_state:
+    st.session_state.last_question = None
+
 # -------------------------
 # SIDEBAR
 # -------------------------
@@ -53,140 +69,167 @@ st.caption(
 
 st.markdown("---")
 
-
-# -------------------------
-# IF FILE
-# -------------------------
-
-if archivo is not None:
+# =========================
+# LOAD FILE (CACHEADO)
+# =========================
+if archivo is not None and st.session_state.df is None:
 
     try:
-
         df = pd.read_excel(archivo)
 
+        # guardar en session_state para evitar recargas
+        st.session_state.df = df
+
     except Exception as e:
-
-        st.error(
-            f"Error leyendo el archivo: {e}"
-        )
-
+        st.error(f"Error leyendo el archivo: {e}")
         st.stop()
 
-    # VALIDAR
-    valido, mensaje = validar_dataframe(df)
 
-    if not valido:
+# si no hay dataframe, no seguimos
+if st.session_state.df is None:
+    st.info("Sube un archivo para comenzar.")
+    st.stop()
 
-        st.error(mensaje)
+df = st.session_state.df
 
-        st.stop()
 
-    # seguir app normalmente
-#########################################################  REVISAR      
-    if len(df) > 100000:
+# =========================
+# VALIDACIÓN DATAFRAME
+# =========================
+valido, mensaje = validar_dataframe(df)
 
-        st.warning(
-            "Archivo muy grande. Puede tardar."
-        )
-    st.success("Archivo cargado correctamente")
-    
-#########################################################  REVISAR      
-    # KPIs
+if not valido:
+    st.error(mensaje)
+    st.stop()
 
-    total_revenue = calcular_total_revenue(df)
 
-    average_revenue = calcular_average_revenue(df)
+# warning si dataset grande
+if len(df) > 100000:
+    st.warning("Archivo muy grande. Puede tardar.")
 
-    total_cost = calcular_total_cost(df)
 
-    margin = calcular_margin(df)
+st.success("Archivo cargado correctamente")
+     
+# =========================
+# KPIs (ANALYTICS LAYER)
+# =========================
+total_revenue = calcular_total_revenue(df)
+average_revenue = calcular_average_revenue(df)
+total_cost = calcular_total_cost(df)
+margin = calcular_margin(df)
 
-    # KPI ROW
-    col1, col2, col3, col4 = st.columns(4)
+# KPI UI
+# =========================
+col1, col2, col3, col4 = st.columns(4)
 
-    with col1:
-        st.metric(
-            "Total Revenue",
-            f"${total_revenue:,.0f}"
-        )
+with col1:
+    st.metric("Total Revenue", f"${total_revenue:,.0f}")
 
-    with col2:
-        st.metric(
-            "Average Revenue",
-            f"${average_revenue:,.0f}"
-        )
+with col2:
+    st.metric("Average Revenue", f"${average_revenue:,.0f}")
 
-    with col3:
-        st.metric(
-            "Total Cost",
-            f"${total_cost:,.0f}"
-        )
+with col3:
+    st.metric("Total Cost", f"${total_cost:,.0f}")
 
-    with col4:
-        st.metric(
-            "Margin",
-            f"{margin:.2%}"
-        )
+with col4:
+    st.metric("Margin", f"{margin:.2%}")
 
-    st.markdown("---")
 
-    # CHARTS
-    left, right = st.columns(2)
+st.markdown("---")
 
-    with left:
+# =========================
+# CHARTS
+# =========================
+left, right = st.columns(2)
 
-        fig_rev = px.bar(
-            df,
-            x=df.columns[0],
-            y="Revenue",
-            title="Revenue"
-        )
+with left:
 
-        st.plotly_chart(
-            fig_rev,
-            use_container_width=True
-        )
-
-    with right:
-
-        fig_cost = px.bar(
-            df,
-            x=df.columns[0],
-            y="Cost",
-            title="Cost"
-        )
-
-        st.plotly_chart(
-            fig_cost,
-            use_container_width=True
-        )
-
-    # DATAFRAME
-    st.markdown("## Financial Data")
-
-    st.dataframe(
+    fig_rev = px.bar(
         df,
-        use_container_width=True
+        x=df.columns[0],
+        y="Revenue",
+        title="Revenue"
     )
 
-    st.markdown("---")
+    st.plotly_chart(fig_rev, width='stretch')
 
 
-     # AI CHAT
-    st.markdown("## 🤖 AI Financial Assistant")
-    pregunta = st.chat_input(
-        "Pregunta sobre los datos financieros..."
+with right:
+
+    fig_cost = px.bar(
+        df,
+        x=df.columns[0],
+        y="Cost",
+        title="Cost"
     )
 
-    if pregunta:
+    st.plotly_chart(fig_cost, width='stretch')
 
-        with st.chat_message("user"):
-            st.write(pregunta)
+# =========================
+# DATA TABLE
+# =========================
+st.markdown("## Financial Data")
+st.dataframe(df, width='stretch')
 
-        respuesta = preguntar_finanzas(
-            df,
-            pregunta
-        )
+st.markdown("---")
 
-        with st.chat_message("assistant"):
-            st.write(respuesta)
+
+# =========================
+# AI CHAT (CONTROLADO)
+# =========================
+st.markdown("## 🤖 AI Financial Assistant")
+
+pregunta = st.chat_input("Pregunta sobre los datos financieros...")
+
+
+if pregunta and pregunta != st.session_state.last_question:
+
+    # evitar duplicación de requests
+    st.session_state.last_question = pregunta
+
+    # mostrar mensaje usuario
+    with st.chat_message("user"):
+        st.write(pregunta)
+
+    # llamada a IA
+    respuesta = preguntar_finanzas(df, pregunta)
+
+    # mostrar respuesta
+    with st.chat_message("assistant"):
+        st.write(respuesta)
+
+
+# =========================
+# AI INSIGHTS BUTTON (CONTROLADO)
+# =========================
+if st.button("Generate AI Insights") and not st.session_state.insights_generated:
+
+    st.session_state.insights_generated = True
+
+    insights_prompt = """
+    Generate a financial executive summary.
+
+    Include:
+    - 3 key insights
+    - 2 financial risks
+    - 2 business recommendations
+
+    Use concise bullet points.
+    Use professional finance language.
+    """
+
+    with st.spinner("Generating insights..."):
+
+        insights = preguntar_finanzas(df, insights_prompt)
+
+    st.markdown("## 📊 AI Insights")
+    st.write(insights)
+
+
+# =========================
+# RESET INSIGHTS (UX CONTROL)
+# =========================
+if st.button("Reset Insights"):
+
+    st.session_state.insights_generated = False
+    st.success("Insights reseteados")

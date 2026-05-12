@@ -1,5 +1,5 @@
 from openai import OpenAI
-
+from analysis import generar_contexto_financiero
 from dotenv import load_dotenv
 
 import os
@@ -24,25 +24,51 @@ client = OpenAI(api_key=api_key)
 
 def preguntar_finanzas(df, pregunta):
 
-    # convertir dataframe a texto
-    contexto = df.head(20).to_string()
+    if not pregunta.strip():
 
-    # prompt sistema
-    prompt_sistema = f"""
-    Eres un Senior Financial Analyst.
+        return "Escribe una pregunta."
 
-    Analiza estos datos financieros:
+    # validar longitud
+    if len(pregunta) > 500:
 
-    {contexto}
+        return "Pregunta demasiado larga."
 
-    Responde:
-    - profesionalmente
-    - claramente
-    - usando SOLO los datos
-    """
-
-    # llamada OpenAI
     try:
+        
+    # convertir dataframe a texto
+        contexto = generar_contexto_financiero(df)
+
+        # prompt sistema
+        prompt_sistema = f"""
+        You are a world-class Senior Financial Analyst.
+
+        Your job is to analyze financial data and provide:
+
+        - executive insights
+        - trend analysis
+        - anomalies
+        - KPI interpretation
+        - business recommendations
+
+        IMPORTANT RULES:
+        - Use ONLY the provided data
+        - If data is missing, say it clearly
+        - Be concise but insightful
+        - Use professional finance language
+        - Answer like a McKinsey financial consultant
+        - Keep answers concise
+        - Maximum 5 short paragraphs
+        - Use bullet points when possible
+        - Finish the response cleanly
+        - Do not leave incomplete sentences
+        
+        RESPONDE SIEMPRE EN ESPAÑOL (LATINOAMÉRICA).
+        NO uses inglés en ninguna parte de la respuesta.
+        {contexto}
+        """
+
+        # llamada OpenAI
+    
         respuesta = client.chat.completions.create(
             model="gpt-4.1-mini",
             messages=[
@@ -54,7 +80,10 @@ def preguntar_finanzas(df, pregunta):
                     "role": "user",
                     "content": pregunta
                 }
-            ]
+            ],
+            temperature=0.3,
+            max_tokens=300,
+            timeout=30
         )
 
         # devolver texto
@@ -62,4 +91,6 @@ def preguntar_finanzas(df, pregunta):
     
     except Exception as e:
 
-        return f"Error OpenAI: {str(e)}"
+        print(f"OpenAI Error: {e}")
+
+        return "Error generando análisis financiero."
